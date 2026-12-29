@@ -1,3 +1,4 @@
+![Java 17 Maven CI](https://github.com/prakashsahoo99/enterprise-transaction-platform/actions/workflows/maven-build.yml/badge.svg)
 # Enterprise Transaction Processing Platform
 
 A Java 17 / Spring Boot portfolio project demonstrating reliable transaction intake, PostgreSQL persistence and idempotent API design.
