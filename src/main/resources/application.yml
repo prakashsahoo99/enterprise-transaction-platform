@@ -5,9 +5,9 @@ spring:
   application:
     name: transaction-platform
   datasource:
-    url: jdbc:postgresql://localhost:5433/transaction_platform?options=-c%20TimeZone=Asia/Kolkata
-    username: tx_user
-    password: tx_password
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/transaction_platform?options=-c%20TimeZone=Asia/Kolkata}
+    username: ${DB_USERNAME:tx_user}
+    password: ${DB_PASSWORD:tx_password}
     driver-class-name: org.postgresql.Driver
   jpa:
     hibernate:

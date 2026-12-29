@@ -5,7 +5,7 @@ services:
     environment:
       POSTGRES_DB: transaction_platform
       POSTGRES_USER: tx_user
-      POSTGRES_PASSWORD: tx_password
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tx_password}
     ports:
       - "5433:5432"
     volumes:
