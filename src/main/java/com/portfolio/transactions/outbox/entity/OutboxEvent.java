@@ -49,6 +49,12 @@ public class OutboxEvent {
     @Column(name = "last_error")
     private String lastError;
 
+    @Column(name = "locked_by", length = 100)
+    private String lockedBy;
+
+    @Column(name = "locked_until")
+    private OffsetDateTime lockedUntil;
+
     protected OutboxEvent() {
     }
 
@@ -113,15 +119,34 @@ public class OutboxEvent {
         return lastError;
     }
 
+    public String getLockedBy() {
+        return lockedBy;
+    }
+
+    public OffsetDateTime getLockedUntil() {
+        return lockedUntil;
+    }
+
+    public void claim(String workerId, OffsetDateTime leaseExpiry) {
+        this.status = OutboxEventStatus.PROCESSING;
+        this.lockedBy = workerId;
+        this.lockedUntil = leaseExpiry;
+    }
+
     public void markPublished() {
         this.status = OutboxEventStatus.PUBLISHED;
         this.publishedAt = OffsetDateTime.now();
         this.lastError = null;
         this.nextAttemptAt = null;
+        this.lockedBy = null;
+        this.lockedUntil = null;
     }
 
     public void markFailed(String error) {
         this.retryCount++;
         this.lastError = error;
+        this.status = OutboxEventStatus.FAILED;
+        this.lockedBy = null;
+        this.lockedUntil = null;
     }
 }
