@@ -1,0 +1,9 @@
+databaseChangeLog:
+  - changeSet:
+      id: 002-change-currency-to-varchar
+      author: portfolio
+      changes:
+        - modifyDataType:
+            tableName: payment_transaction
+            columnName: currency
+            newDataType: VARCHAR(3)
