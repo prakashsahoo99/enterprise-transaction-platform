@@ -20,6 +20,14 @@ spring:
         format_sql: true
   liquibase:
     change-log: classpath:db/changelog/db.changelog-master.yaml
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
 
 management:
   endpoints:
@@ -34,3 +42,13 @@ management:
 logging:
   level:
     com.portfolio.transactions: INFO
+
+outbox:
+  recovery-delay-ms: 30000
+  batch-size: 50
+  lease-duration-seconds: 120
+  publisher:
+    enabled: true
+    fixed-delay-ms: 5000
+    batch-size: 50
+    worker-id: ${HOSTNAME:local-outbox-publisher}

@@ -6,6 +6,7 @@ import jakarta.persistence.LockModeType;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -31,4 +32,14 @@ public interface OutboxEventRepository
             @Param("batchSize") int batchSize
     );
 
+    @Modifying
+    @Query(value = """
+        UPDATE outbox_event
+        SET status = 'PENDING',
+            locked_by = NULL,
+            locked_until = NULL
+        WHERE status = 'PROCESSING'
+          AND locked_until <= :now
+        """, nativeQuery = true)
+    int recoverExpiredEvents(@Param("now") OffsetDateTime now);
 }

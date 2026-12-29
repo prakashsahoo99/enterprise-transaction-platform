@@ -149,4 +149,21 @@ public class OutboxEvent {
         this.lockedBy = null;
         this.lockedUntil = null;
     }
+
+    public void scheduleRetry(String error, int maxAttempts, long delaySeconds) {
+        this.retryCount++;
+        this.lastError = error;
+        this.lockedBy = null;
+        this.lockedUntil = null;
+
+        if (this.retryCount >= maxAttempts) {
+            this.status = OutboxEventStatus.FAILED;
+            this.nextAttemptAt = null;
+        } else {
+            this.status = OutboxEventStatus.PENDING;
+            this.nextAttemptAt = OffsetDateTime.now()
+                    .plusSeconds(delaySeconds);
+        }
+    }
+
 }

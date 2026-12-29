@@ -39,4 +39,11 @@ public class OutboxEventClaimService {
         // when this transaction commits.
         return events;
     }
+
+    @Transactional
+    public int recoverExpiredEvents() {
+        return repository.recoverExpiredEvents(
+                OffsetDateTime.now()
+        );
+    }
 }
