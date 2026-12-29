@@ -3,3 +3,5 @@ databaseChangeLog:
       file: db/changelog/changes/001-create-payment-transaction.yaml
   - include:
       file: db/changelog/changes/002-change-currency-to-varchar.yaml
+  - include:
+      file: db/changelog/changes/003-create-outbox-event.yaml
