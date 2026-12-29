@@ -104,11 +104,9 @@ git init
 git add .
 git commit -m "Initial transaction platform with idempotent API"
 git branch -M main
-git remote add origin https://github.com/YOUR_USERNAME/enterprise-transaction-platform.git
+git remote add origin https://github.com/prakashsahoo99/enterprise-transaction-platform.git
 git push -u origin main
 ```
-
-Replace `YOUR_USERNAME` with your GitHub username.
 
 ## Roadmap
 
@@ -119,3 +117,7 @@ Replace `YOUR_USERNAME` with your GitHub username.
 5. Resilience4j and observability
 6. Docker image and Kubernetes deployment
 7. Integration and performance tests
+
+## Architecture
+
+- [System Architecture](docs/architecture/system-architecture.md)
