@@ -1,3 +1,10 @@
 outbox:
   publisher:
     enabled: false
+
+spring:
+  kafka:
+    consumer:
+      group-id: transaction-event-consumer-test
+    listener:
+      auto-startup: false
