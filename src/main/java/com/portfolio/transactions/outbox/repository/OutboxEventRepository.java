@@ -17,12 +17,12 @@ import java.util.UUID;
 public interface OutboxEventRepository
         extends JpaRepository<OutboxEvent, UUID> {
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query(value = """
             SELECT *
             FROM outbox_event
             WHERE status = 'PENDING'
-              AND (next_attempt_at IS NULL OR next_attempt_at <= :now)
+              AND (next_attempt_at IS NULL
+                   OR next_attempt_at <= :now)
             ORDER BY created_at
             LIMIT :batchSize
             FOR UPDATE SKIP LOCKED
