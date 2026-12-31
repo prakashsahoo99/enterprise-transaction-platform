@@ -58,3 +58,9 @@ outbox:
     fixed-delay-ms: 5000
     batch-size: 50
     worker-id: ${HOSTNAME:local-outbox-publisher}
+
+app:
+  kafka:
+    topics:
+      transaction-events: transaction-events
+      transaction-events-dlt: transaction-events.DLT

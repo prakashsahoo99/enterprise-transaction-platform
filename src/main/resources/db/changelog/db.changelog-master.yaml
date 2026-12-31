@@ -9,3 +9,5 @@ databaseChangeLog:
       file: db/changelog/changes/004-add-outbox-claim-support.yaml
   - include:
       file: db/changelog/changes/005-create-processed-event.yaml
+  - include:
+      file: db/changelog/changes/006-create-dlt-event.yaml

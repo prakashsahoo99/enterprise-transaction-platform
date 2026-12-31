@@ -1,0 +1,119 @@
+
+databaseChangeLog:
+  - changeSet:
+      id: 006-create-dlt-event
+      author: transaction-platform
+
+      changes:
+        # Stores every failed event received from the Kafka DLT.
+        - createTable:
+            tableName: dlt_event
+            columns:
+
+              # Internal unique identifier for this DLT record.
+              - column:
+                  name: id
+                  type: UUID
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+
+              # Original business event ID.
+              # Nullable because malformed messages may not contain a valid ID.
+              - column:
+                  name: event_id
+                  type: UUID
+
+              # Event classification and associated transaction ID.
+              - column:
+                  name: event_type
+                  type: VARCHAR(100)
+
+              - column:
+                  name: aggregate_id
+                  type: UUID
+
+              # Preserve the original message exactly as received.
+              # TEXT supports malformed JSON as well as valid JSON.
+              - column:
+                  name: payload
+                  type: TEXT
+                  constraints:
+                    nullable: false
+
+              # Kafka source information for traceability.
+              - column:
+                  name: original_topic
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: original_partition
+                  type: INT
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: original_offset
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+
+              # Reason why the original event processing failed.
+              - column:
+                  name: failure_reason
+                  type: TEXT
+
+              # PENDING, REPLAYED or REPLAY_FAILED.
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  defaultValue: PENDING
+                  constraints:
+                    nullable: false
+
+              # Number of operator replay attempts.
+              - column:
+                  name: replay_count
+                  type: INT
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+
+              # DLT record creation and recovery timestamps.
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: last_replayed_at
+                  type: TIMESTAMP WITH TIME ZONE
+
+        # Prevent duplicate persistence of the same Kafka DLT record.
+        # Kafka topic + partition + offset uniquely identify a record.
+        - addUniqueConstraint:
+            tableName: dlt_event
+            columnNames: original_topic, original_partition, original_offset
+            constraintName: uk_dlt_event_source_position
+
+        # Supports operational queries for pending and failed replays.
+        - createIndex:
+            tableName: dlt_event
+            indexName: idx_dlt_event_status_created
+            columns:
+              - column:
+                  name: status
+              - column:
+                  name: created_at
+
+        # Supports searching DLT records by original business event.
+        - createIndex:
+            tableName: dlt_event
+            indexName: idx_dlt_event_event_id
+            columns:
+              - column:
+                  name: event_id

@@ -294,11 +294,12 @@ class TransactionEventConsumerIntegrationTest {
     void shouldPublishFailedEventToDlt() throws Exception {
 
         UUID eventId = UUID.randomUUID();
+        UUID transactionId = UUID.randomUUID();
 
         TransactionAcceptedEvent event =
                 new TransactionAcceptedEvent(
                         eventId,
-                        UUID.randomUUID(),
+                        transactionId,
                         "ORDER-DLT-VERIFY-001",
                         new BigDecimal("2500.00"),
                         "INR",
@@ -306,27 +307,34 @@ class TransactionEventConsumerIntegrationTest {
                         OffsetDateTime.now()
                 );
 
+        // Simulate a business processing failure.
+        // Spring Kafka should retry and eventually publish to the DLT.
         doThrow(new IllegalStateException("Simulated processing failure"))
                 .when(processingService)
                 .process(any(TransactionAcceptedEvent.class));
 
         Properties properties = new Properties();
+
         properties.put(
                 ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG,
                 kafka.getBootstrapServers()
         );
+
         properties.put(
                 ConsumerConfig.GROUP_ID_CONFIG,
                 "dlt-verification-" + UUID.randomUUID()
         );
+
         properties.put(
                 ConsumerConfig.AUTO_OFFSET_RESET_CONFIG,
                 "earliest"
         );
+
         properties.put(
                 ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG,
                 StringDeserializer.class
         );
+
         properties.put(
                 ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG,
                 StringDeserializer.class
@@ -339,34 +347,83 @@ class TransactionEventConsumerIntegrationTest {
                     Collections.singletonList("transaction-events.DLT")
             );
 
-            kafkaTemplate.send(
+            // Publish the original event and retain its Kafka metadata.
+            var sendResult = kafkaTemplate.send(
                     TOPIC,
-                    event.transactionId().toString(),
+                    transactionId.toString(),
                     objectMapper.writeValueAsString(event)
             ).get(10, TimeUnit.SECONDS);
 
+            var originalMetadata = sendResult.getRecordMetadata();
+
+            // Verify that the failed event reaches the DLT.
             boolean found = false;
-            long deadline = System.currentTimeMillis() + 20000;
+            long deadline = System.currentTimeMillis() + 25000;
 
             while (System.currentTimeMillis() < deadline && !found) {
 
                 var records = dltConsumer.poll(Duration.ofMillis(500));
 
                 for (var record : records) {
-                    if (record.value() != null &&
-                            record.value().contains(eventId.toString())) {
+
+                    if (record.value() != null
+                            && record.value().contains(eventId.toString())) {
+
                         found = true;
                         break;
                     }
                 }
             }
 
-            assertEquals(true, found,
-                    "Expected failed event in transaction-events.DLT");
+            assertEquals(
+                    true,
+                    found,
+                    "Expected failed event in transaction-events.DLT"
+            );
+
+            // Verify the configured initial attempt plus three retries.
             verify(processingService, times(4))
                     .process(any(TransactionAcceptedEvent.class));
-        }
 
+            // Wait for the independent DLT listener to persist the event.
+            long persistenceDeadline = System.currentTimeMillis() + 15000;
+
+            Integer persistedCount = 0;
+
+            while (System.currentTimeMillis() < persistenceDeadline) {
+
+                persistedCount = jdbcTemplate.queryForObject(
+                        """
+                        SELECT COUNT(*)
+                        FROM dlt_event
+                        WHERE event_id = ?
+                          AND aggregate_id = ?
+                          AND original_topic = ?
+                          AND original_partition = ?
+                          AND original_offset = ?
+                        """,
+                        Integer.class,
+                        eventId,
+                        transactionId,
+                        TOPIC,
+                        originalMetadata.partition(),
+                        originalMetadata.offset()
+                );
+
+                if (persistedCount != null && persistedCount == 1) {
+                    break;
+                }
+
+                Thread.sleep(200);
+            }
+
+            assertEquals(
+                    1,
+                    persistedCount,
+                    "Expected failed event to be persisted in dlt_event"
+            );
+        }
     }
+
 
 }
