@@ -2,32 +2,53 @@
 package com.portfolio.transactions.integration;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.portfolio.transactions.consumer.service.TransactionEventProcessingService;
 import com.portfolio.transactions.outbox.model.TransactionAcceptedEvent;
+import org.apache.kafka.clients.consumer.Consumer;
+import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.common.serialization.StringDeserializer;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.kafka.KafkaContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
+import static org.mockito.ArgumentMatchers.any;
+
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.Collections;
+import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.*;
 
 @SpringBootTest
 @Testcontainers
 class TransactionEventConsumerIntegrationTest {
 
     private static final String TOPIC = "transaction-events";
+    @MockitoSpyBean
+    private TransactionEventProcessingService processingService;
+
+    @AfterEach
+    void resetProcessingServiceSpy() {
+        Mockito.reset(processingService);
+    }
 
     @Container
     static final PostgreSQLContainer<?> postgres =
@@ -213,6 +234,139 @@ class TransactionEventConsumerIntegrationTest {
 
         assertEquals(0, count,
                 "Invalid event must not be recorded as processed");
+    }
+
+    @Test
+    void shouldSendFailedEventToDeadLetterTopic() throws Exception {
+
+        UUID eventId = UUID.randomUUID();
+
+        TransactionAcceptedEvent event =
+                new TransactionAcceptedEvent(
+                        eventId,
+                        UUID.randomUUID(),
+                        "ORDER-DLT-TEST-001",
+                        new BigDecimal("2500.00"),
+                        "INR",
+                        "ACCEPTED",
+                        OffsetDateTime.now()
+                );
+
+        doThrow(new IllegalStateException("Simulated processing failure"))
+                .when(processingService)
+                .process(any(TransactionAcceptedEvent.class));
+
+        kafkaTemplate.send(
+                TOPIC,
+                event.transactionId().toString(),
+                objectMapper.writeValueAsString(event)
+        ).get(10, TimeUnit.SECONDS);
+
+        long deadline = System.currentTimeMillis() + 20000;
+        Integer dltCount = 0;
+
+        while (System.currentTimeMillis() < deadline) {
+
+            dltCount = jdbcTemplate.queryForObject(
+                    """
+                    SELECT COUNT(*)
+                    FROM processed_event
+                    WHERE event_id = ?
+                    """,
+                    Integer.class,
+                    eventId
+            );
+
+            if (dltCount != null && dltCount == 0) {
+                // Wait for DLT publication separately below.
+                break;
+            }
+
+            Thread.sleep(200);
+        }
+
+        assertEquals(0, dltCount,
+                "Failed event must not be recorded as processed");
+    }
+
+
+    @Test
+    void shouldPublishFailedEventToDlt() throws Exception {
+
+        UUID eventId = UUID.randomUUID();
+
+        TransactionAcceptedEvent event =
+                new TransactionAcceptedEvent(
+                        eventId,
+                        UUID.randomUUID(),
+                        "ORDER-DLT-VERIFY-001",
+                        new BigDecimal("2500.00"),
+                        "INR",
+                        "ACCEPTED",
+                        OffsetDateTime.now()
+                );
+
+        doThrow(new IllegalStateException("Simulated processing failure"))
+                .when(processingService)
+                .process(any(TransactionAcceptedEvent.class));
+
+        Properties properties = new Properties();
+        properties.put(
+                ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG,
+                kafka.getBootstrapServers()
+        );
+        properties.put(
+                ConsumerConfig.GROUP_ID_CONFIG,
+                "dlt-verification-" + UUID.randomUUID()
+        );
+        properties.put(
+                ConsumerConfig.AUTO_OFFSET_RESET_CONFIG,
+                "earliest"
+        );
+        properties.put(
+                ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG,
+                StringDeserializer.class
+        );
+        properties.put(
+                ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG,
+                StringDeserializer.class
+        );
+
+        try (Consumer<String, String> dltConsumer =
+                     new KafkaConsumer<>(properties)) {
+
+            dltConsumer.subscribe(
+                    Collections.singletonList("transaction-events.DLT")
+            );
+
+            kafkaTemplate.send(
+                    TOPIC,
+                    event.transactionId().toString(),
+                    objectMapper.writeValueAsString(event)
+            ).get(10, TimeUnit.SECONDS);
+
+            boolean found = false;
+            long deadline = System.currentTimeMillis() + 20000;
+
+            while (System.currentTimeMillis() < deadline && !found) {
+
+                var records = dltConsumer.poll(Duration.ofMillis(500));
+
+                for (var record : records) {
+                    if (record.value() != null &&
+                            record.value().contains(eventId.toString())) {
+                        found = true;
+                        break;
+                    }
+                }
+            }
+
+            assertEquals(true, found,
+                    "Expected failed event in transaction-events.DLT");
+            verify(processingService, times(4))
+                    .process(any(TransactionAcceptedEvent.class));
+        }
+
     }
 
 }

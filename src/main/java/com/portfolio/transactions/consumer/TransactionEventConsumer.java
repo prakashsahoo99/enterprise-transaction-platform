@@ -1,6 +1,7 @@
 
 package com.portfolio.transactions.consumer;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.portfolio.transactions.consumer.service.TransactionEventProcessingService;
 import com.portfolio.transactions.outbox.model.TransactionAcceptedEvent;
@@ -34,26 +35,37 @@ public class TransactionEventConsumer {
     )
     public void consume(String message) {
 
+        TransactionAcceptedEvent event;
+
         try {
-            TransactionAcceptedEvent event =
-                    objectMapper.readValue(
-                            message,
-                            TransactionAcceptedEvent.class
-                    );
-
-            processingService.process(event);
-
-        } catch (Exception exception) {
-            log.error(
-                    "Failed to consume transaction event: {}",
+            event = objectMapper.readValue(
                     message,
-                    exception
+                    TransactionAcceptedEvent.class
             );
 
-            throw new IllegalStateException(
-                    "Transaction event processing failed",
+        } catch (JsonProcessingException exception) {
+
+            log.error("Invalid transaction event JSON: {}", message, exception);
+
+            throw new IllegalArgumentException(
+                    "Invalid transaction event JSON",
                     exception
             );
         }
+
+        log.info(
+                "Received transaction event: eventId={}, transactionId={}",
+                event.eventId(),
+                event.transactionId()
+        );
+
+        // Let processing exceptions propagate to Spring Kafka.
+        // Spring Kafka will apply the configured retry policy.
+        processingService.process(event);
+
+        log.info(
+                "Successfully processed transaction event: eventId={}",
+                event.eventId()
+        );
     }
 }

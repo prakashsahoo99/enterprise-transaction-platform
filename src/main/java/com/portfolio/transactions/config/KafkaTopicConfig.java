@@ -19,4 +19,11 @@ public class KafkaTopicConfig {
                 .replicas(1)
                 .build();
     }
+    @Bean
+    public NewTopic transactionEventsDltTopic() {
+        return TopicBuilder.name("transaction-events.DLT")
+                .partitions(3)
+                .replicas(1)
+                .build();
+    }
 }
